@@ -44,11 +44,17 @@ defmodule TciaDicomProbe.TciaClient do
       modality: "SR",
       series_uid: "1.2.276.0.7230010.3.1.3.0.40365.1553324633.411829",
       description: "DICOM Structured Report nodule evaluation (1 instance, no pixel data)"
+    },
+    %{
+      collection: "Breast-Cancer-Screening-DBT",
+      modality: "MG",
+      series_uid: "1.2.826.0.1.3680043.8.498.66785618348005305674256553902909034786",
+      description: "Digital breast tomosynthesis MG (1 instance, JPEG 2000 Lossless)"
     }
   ]
 
   @doc """
-  Returns the curated default list of public TCIA series (~56 DICOM files total across CT, MR, SEG, RTSTRUCT).
+  Returns the curated default list of public TCIA series (~59 DICOM files total across CT, MR, SEG, RTSTRUCT).
   """
   @spec default_series() :: [map()]
   def default_series, do: @default_series
