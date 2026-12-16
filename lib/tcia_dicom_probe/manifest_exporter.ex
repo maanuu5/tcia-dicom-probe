@@ -150,6 +150,8 @@ defmodule TciaDicomProbe.ManifestExporter do
     - **Files discovered:** #{summary.total_files_discovered}
     - **Parsed OK:** #{summary.parsed_ok_count} | **Parse errors:** #{summary.parse_error_count}
     - **Matched studies / series / instances:** #{summary.matched_study_count} / #{summary.matched_series_count} / #{summary.matched_instance_count}
+    - **Stream fallback recovered (`parse_file` failures):** #{audit.recovery_and_deidentification.stream_fallback_recovered}
+    - **PS3.15 De-Identification + `Dicom.write` OK:** #{audit.recovery_and_deidentification.deidentify_ok} / #{summary.parsed_ok_count}
 
     ## Throughput
     | Mode | Total Time (ms) | Throughput (files/sec) | Avg Latency (ms/file) |

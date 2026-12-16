@@ -285,7 +285,8 @@ defmodule TciaDicomProbe.WebServer do
             ['Header Parsed OK', `${s.parsed_ok_count} / ${s.total_files_discovered}`],
             ['Matched Series', `${s.matched_series_count} (${s.matched_instance_count} files)`],
             ['Header Speed', `${tp.header_files_per_sec} files/s (${tp.header_parse_ms} ms)`],
-            ['Full Parse Speed', `${tp.full_files_per_sec} files/s (${tp.full_parse_ms} ms)`]
+            ['Full Parse Speed', `${tp.full_files_per_sec} files/s (${tp.full_parse_ms} ms)`],
+            ['Fallback / De-ID OK', `${data.audit.recovery_and_deidentification.stream_fallback_recovered} rec / ${data.audit.recovery_and_deidentification.deidentify_ok} OK`]
           ].map(([k, v]) => `<div class="card"><div class="label">${esc(k)}</div><div class="value">${esc(v)}</div></div>`).join('');
 
           const seriesHtml = data.series.map(row => {
