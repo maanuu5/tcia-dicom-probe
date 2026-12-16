@@ -7,6 +7,9 @@ defmodule TciaDicomProbeTest do
       |> Enum.map(& &1.modality)
       |> MapSet.new()
 
-    assert MapSet.subset?(MapSet.new(["CT", "MR", "SEG", "RTSTRUCT"]), modalities)
+    assert MapSet.subset?(
+             MapSet.new(["CT", "MR", "SEG", "RTSTRUCT", "DX", "SR", "MG"]),
+             modalities
+           )
   end
 end

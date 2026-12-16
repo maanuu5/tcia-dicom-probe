@@ -53,6 +53,9 @@ defmodule TciaDicomProbe.ScannerTest do
     assert instance.transfer_syntax_uid == "1.2.840.10008.1.2"
     assert instance.full_parse_status == :error
     assert Enum.any?(instance.quirks, &(&1.type == :full_parse_failure))
+    assert instance.stream_fallback_status == :ok
+    assert instance.deidentify_status == :ok
+    assert result.audit.recovery_and_deidentification.stream_fallback_recovered == 1
   end
 
   test "flags compressed transfer syntax and invalid DICOM files", %{tmp: tmp} do
