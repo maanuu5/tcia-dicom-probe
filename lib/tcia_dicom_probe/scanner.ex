@@ -4,7 +4,17 @@ defmodule TciaDicomProbe.Scanner do
   groups matching instances into Study/Series manifests, and audits parsing quirks.
   """
 
-  alias Dicom.{CharacterSet, DataElement, DataSet, Json, PixelData, SOPClass, Tag, TransferSyntax}
+  alias Dicom.{
+    CharacterSet,
+    DataElement,
+    DataSet,
+    DeIdentification,
+    Json,
+    PixelData,
+    SOPClass,
+    Tag,
+    TransferSyntax
+  }
 
   @pixel_data_tag {0x7FE0, 0x0010}
 
@@ -104,6 +114,20 @@ defmodule TciaDicomProbe.Scanner do
   end
 
   @doc """
+  Parses a complete DICOM Part 10 file via `Dicom.stream_parse_file/1` +
+  `Dicom.P10.Stream.to_data_set/1`, serving as a streaming fallback when
+  `Dicom.parse_file/1` fails on Implicit VR undefined-length sequences.
+  """
+  @spec full_stream_parse(Path.t()) :: {:ok, DataSet.t()} | {:error, term()}
+  def full_stream_parse(file_path) when is_binary(file_path) do
+    file_path
+    |> Dicom.stream_parse_file()
+    |> Dicom.P10.Stream.to_data_set()
+  rescue
+    e -> {:error, {:exception, Exception.message(e)}}
+  end
+
+  @doc """
   Mimics DIA's naive `Stream.take_while` header stop (without sequence depth guard)
   to detect whether nested `{0x7FE0, 0x0010}` or stream truncation causes mismatches.
   """
@@ -158,13 +182,20 @@ defmodule TciaDicomProbe.Scanner do
 
     {h_us, header_res} = :timer.tc(fn -> parse_header_only(path) end)
 
-    {f_us, full_res, naive_res} =
+    {f_us, full_res, fallback_res, naive_res} =
       if full_audit? do
         {full_t, f_res} = :timer.tc(fn -> safe_full_parse(path) end)
+
+        fb_res =
+          case f_res do
+            {:error, _} -> full_stream_parse(path)
+            _ -> :not_needed
+          end
+
         n_res = parse_header_naive(path)
-        {full_t, f_res, n_res}
+        {full_t, f_res, fb_res, n_res}
       else
-        {0, nil, nil}
+        {0, nil, :skipped, nil}
       end
 
     case header_res do
@@ -179,6 +210,7 @@ defmodule TciaDicomProbe.Scanner do
             h_us,
             f_us,
             full_res,
+            fallback_res,
             naive_res
           )
 
@@ -216,6 +248,7 @@ defmodule TciaDicomProbe.Scanner do
          h_us,
          f_us,
          full_res,
+         fallback_res,
          naive_res
        ) do
     ts_uid = get_trimmed(ds, Tag.transfer_syntax_uid()) || "1.2.840.10008.1.2.1"
@@ -231,8 +264,8 @@ defmodule TciaDicomProbe.Scanner do
 
     {json_status, json_error} = check_json_roundtrip(ds)
 
-    {full_parse_status, full_parse_error, pixel_info} =
-      analyze_full_parse(full_res, ts_info.compressed)
+    {full_parse_status, full_parse_error, fallback_status, pixel_info, deid_status, deid_error} =
+      analyze_full_parse(full_res, fallback_res, ts_info.compressed)
 
     naive_diff =
       case naive_res do
@@ -251,6 +284,8 @@ defmodule TciaDicomProbe.Scanner do
         full_parse_status,
         full_parse_error,
         pixel_info,
+        deid_status,
+        deid_error,
         naive_diff
       )
 
@@ -291,6 +326,9 @@ defmodule TciaDicomProbe.Scanner do
       json_error: json_error,
       full_parse_status: full_parse_status,
       full_parse_error: full_parse_error,
+      stream_fallback_status: fallback_status,
+      deidentify_status: deid_status,
+      deidentify_error: deid_error,
       pixel_info: pixel_info,
       quirks: quirks
     }
@@ -306,37 +344,63 @@ defmodule TciaDicomProbe.Scanner do
     end
   end
 
-  defp analyze_full_parse(nil, _compressed?), do: {:skipped, nil, %{}}
-
-  defp analyze_full_parse({:error, reason}, _compressed?) do
-    {:error, inspect(reason), %{}}
+  defp analyze_full_parse(nil, _fallback_res, _compressed?) do
+    {:skipped, nil, :skipped, %{}, :skipped, nil}
   end
 
-  defp analyze_full_parse({:ok, full_ds}, compressed?) do
-    has_pixel_data? = DataSet.has_tag?(full_ds, @pixel_data_tag)
+  defp analyze_full_parse({:error, reason}, {:ok, recovered_ds}, compressed?) do
+    pixel_info = inspect_pixel_data(recovered_ds, compressed?)
+    {deid_status, deid_error} = probe_deidentification(recovered_ds)
+    {:error, inspect(reason), :ok, pixel_info, deid_status, deid_error}
+  end
 
-    pixel_info =
-      if has_pixel_data? do
-        encapsulated? = PixelData.encapsulated?(full_ds)
-        frame_count = safe_frame_count(full_ds)
-        first_frame_status = probe_first_frame(full_ds, compressed?)
+  defp analyze_full_parse({:error, reason}, {:error, _fb_err}, _compressed?) do
+    {:error, inspect(reason), :error, %{}, :skipped, nil}
+  end
 
-        %{
-          has_pixel_data: true,
-          encapsulated: encapsulated?,
-          frame_count: frame_count,
-          first_frame_probe: first_frame_status
-        }
-      else
-        %{
-          has_pixel_data: false,
-          encapsulated: false,
-          frame_count: 0,
-          first_frame_probe: :no_pixel_data
-        }
-      end
+  defp analyze_full_parse({:error, reason}, _fallback_res, _compressed?) do
+    {:error, inspect(reason), :error, %{}, :skipped, nil}
+  end
 
-    {:ok, nil, pixel_info}
+  defp analyze_full_parse({:ok, full_ds}, _fallback_res, compressed?) do
+    pixel_info = inspect_pixel_data(full_ds, compressed?)
+    {deid_status, deid_error} = probe_deidentification(full_ds)
+    {:ok, nil, :not_needed, pixel_info, deid_status, deid_error}
+  end
+
+  defp inspect_pixel_data(ds, compressed?) do
+    if DataSet.has_tag?(ds, @pixel_data_tag) do
+      encapsulated? = PixelData.encapsulated?(ds)
+      frame_count = safe_frame_count(ds)
+      first_frame_status = probe_first_frame(ds, compressed?)
+
+      %{
+        has_pixel_data: true,
+        encapsulated: encapsulated?,
+        frame_count: frame_count,
+        first_frame_probe: first_frame_status
+      }
+    else
+      %{
+        has_pixel_data: false,
+        encapsulated: false,
+        frame_count: 0,
+        first_frame_probe: :no_pixel_data
+      }
+    end
+  end
+
+  defp probe_deidentification(ds) do
+    with {:ok, cleaned, _local_map} <-
+           DeIdentification.apply(ds, retain_uids: true, clean_descriptions: false),
+         {:ok, _bin} <- Dicom.write(cleaned) do
+      {:ok, nil}
+    else
+      {:error, reason} -> {:error, inspect(reason)}
+      other -> {:error, inspect(other)}
+    end
+  rescue
+    e -> {:error, Exception.message(e)}
   end
 
   defp resolve_sop_class_name(nil), do: nil
@@ -442,6 +506,8 @@ defmodule TciaDicomProbe.Scanner do
          full_parse_status,
          full_parse_error,
          pixel_info,
+         deid_status,
+         deid_error,
          naive_diff
        ) do
     []
@@ -461,6 +527,7 @@ defmodule TciaDicomProbe.Scanner do
     )
     |> maybe_add_quirk(json_status == :error, :json_encoding_failure, json_error)
     |> maybe_add_quirk(full_parse_status == :error, :full_parse_failure, full_parse_error)
+    |> maybe_add_quirk(deid_status == :error, :deidentification_failure, deid_error)
     |> maybe_add_quirk(
       match?(%{first_frame_probe: %{status: s}} when s != :ok, pixel_info),
       :pixel_frame_extraction_issue,
@@ -598,6 +665,7 @@ defmodule TciaDicomProbe.Scanner do
           number_of_frames: r.number_of_frames,
           rows: r.rows,
           columns: r.columns,
+          compressed: r.compressed,
           pixel_info: r.pixel_info
         }
       end)
@@ -612,6 +680,12 @@ defmodule TciaDicomProbe.Scanner do
         full_files_per_sec: full_fps,
         full_ms_per_file: full_ms_per_file,
         wall_ms: wall_ms
+      },
+      recovery_and_deidentification: %{
+        stream_fallback_recovered: Enum.count(ok_records, &(&1.stream_fallback_status == :ok)),
+        stream_fallback_failed: Enum.count(ok_records, &(&1.stream_fallback_status == :error)),
+        deidentify_ok: Enum.count(ok_records, &(&1.deidentify_status == :ok)),
+        deidentify_failed: Enum.count(ok_records, &(&1.deidentify_status == :error))
       },
       parse_errors:
         Enum.map(parse_errors, fn e ->
