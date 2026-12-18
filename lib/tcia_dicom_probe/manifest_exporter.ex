@@ -144,7 +144,7 @@ defmodule TciaDicomProbe.ManifestExporter do
       end
 
     """
-    # `:dicom` 0.9.2 TCIA Probe Audit Report
+    # `:dicom` #{dicom_version()} TCIA Probe Audit Report
 
     ## Summary
     - **Files discovered:** #{summary.total_files_discovered}
@@ -168,6 +168,8 @@ defmodule TciaDicomProbe.ManifestExporter do
     #{String.trim(quirk_section)}
     """
   end
+
+  defp dicom_version, do: Application.spec(:dicom, :vsn) |> to_string()
 
   defp csv_escape(nil), do: ""
 

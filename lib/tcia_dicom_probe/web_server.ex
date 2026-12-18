@@ -104,6 +104,8 @@ defmodule TciaDicomProbe.WebServer do
     end
   end
 
+  defp dicom_version, do: Application.spec(:dicom, :vsn) |> to_string()
+
   defp blank_to_nil(nil), do: nil
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(val), do: String.trim(val)
@@ -192,7 +194,7 @@ defmodule TciaDicomProbe.WebServer do
       <div class="container">
         <header>
           <div>
-            <h1>TCIA DICOM Probe (<code>:dicom 0.9.2</code>)</h1>
+            <h1>TCIA DICOM Probe (<code>:dicom #{dicom_version()}</code>)</h1>
             <div class="subtitle">KathiraveluLab/DIA GSoC Code Challenge &mdash; Metadata Querying, Series Manifests &amp; Parser Audit</div>
           </div>
           <div class="actions">
@@ -235,7 +237,7 @@ defmodule TciaDicomProbe.WebServer do
         </section>
 
         <section>
-          <h2><code>:dicom 0.9.2</code> Edge Cases &amp; Audit Quirks</h2>
+          <h2><code>:dicom #{dicom_version()}</code> Edge Cases &amp; Audit Quirks</h2>
           <table>
             <thead>
               <tr>
