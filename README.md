@@ -1,6 +1,6 @@
 # `tcia-dicom-probe`
 
-Standalone Elixir probe evaluating `:dicom` (`0.9.2`, pinned to match `KathiraveluLab/DIA`) against real, public, anonymized **TCIA (The Cancer Imaging Archive)** DICOM datasets.
+Standalone Elixir probe evaluating `:dicom` (`~> 0.9.3`, initially benchmarked on `0.9.2` to match `KathiraveluLab/DIA`) against real, public, anonymized **TCIA (The Cancer Imaging Archive)** DICOM datasets.
 
 It provides:
 1. A reproducible TCIA NBIA Search REST API v1 sample fetcher (`mix tcia.fetch`) writing to gitignored `data/`.
@@ -36,23 +36,23 @@ mix tcia.probe --fetch --modality MG
 | `LIDC-IDRI` | `SR` | 1 | Explicit VR Little Endian (`1.2.840.10008.1.2.1`) | N/A | `1.2.276.0.7230010.3.1.3.0.40365.1553324633.411829` |
 | `Breast-Cancer-Screening-DBT` | `MG` | 1 | JPEG 2000 Lossless Only (`1.2.840.10008.1.2.4.90`) | `2457x1996` (21f) | `1.2.826.0.1.3680043.8.498.66785618348005305674256553902909034786` |
 
-## Throughput Baseline (Native WSL2 `ext4`, Elixir 1.19.7 / OTP 27)
+## Throughput Baseline (Native WSL2 `ext4`, `:dicom 0.9.3`, Elixir 1.19.7 / OTP 27)
 
 | Mode | Total Time (ms) | Throughput (files/sec) | Avg Latency (ms/file) |
 | :--- | ---: | ---: | ---: |
-| Header-only streaming (`Dicom.stream_parse_file/1`) | 187.9 | 314.0 | 3.185 |
-| Full parse (`Dicom.parse_file/1`, 57/59 succeeded) | 37.23 | 1584.5 | 0.631 |
+| Header-only streaming (`Dicom.stream_parse_file/1`) | 177.81 | 331.8 | 3.014 |
+| Full parse (`Dicom.parse_file/1`, 59/59 succeeded) | 28.59 | 2064.0 | 0.485 |
 
-## `:dicom 0.9.2` Quirks & Findings
+## `:dicom` Findings & Upstream Resolution
 
-| Finding | Observed Scope | Details & Impact on `KathiraveluLab/DIA` |
+| Finding | Observed Scope | Details & Status |
 | :--- | :--- | :--- |
-| `Dicom.parse_file/1` fails with `{:error, :unexpected_end}` on Implicit VR undefined-length sequences (reported upstream: [Balneario-de-Cofrentes/dicom#5](https://github.com/Balneario-de-Cofrentes/dicom/issues/5)) | `4D-Lung` (`RTSTRUCT`), `COVID-19-AR` (`DX`) | In `Dicom.P10.Reader`, the `:implicit, :little` `:SQ` clause passes raw `0xFFFFFFFF` directly to `read_sequence_items/4` instead of converting it to `:undefined`. Both files validate cleanly with `pydicom.dcmread(path, force=False)` and parse to `:end` with `Dicom.stream_parse_file/1`. Streaming fallback recovers both files (`2/2`) and PS3.15 de-identification + `Dicom.write/1` succeeds on `59/59` files. |
+| `Dicom.parse_file/1` failed on Implicit VR undefined-length sequences in `0.9.2` (**fixed in `0.9.3`**) | `4D-Lung` (`RTSTRUCT`), `COVID-19-AR` (`DX`) | On `:dicom 0.9.2`, `Dicom.P10.Reader` passed raw `0xFFFFFFFF` to `read_sequence_items/4` instead of `:undefined`, returning `{:error, :unexpected_end}` on valid `pydicom`-verified files ([issue #5](https://github.com/Balneario-de-Cofrentes/dicom/issues/5)). Fixed upstream via [Balneario-de-Cofrentes/dicom#6](https://github.com/Balneario-de-Cofrentes/dicom/pull/6) and released in `v0.9.3`; full-parse failures drop from `2` to `0` (`59/59` OK, `59/59` PS3.15 de-identification + `Dicom.write/1` OK). |
 | Compressed multi-frame `MG` (`21` frames) | `Breast-Cancer-Screening-DBT` (`MG`) | Uses `1.2.840.10008.1.2.4.90` (`JPEG 2000 Lossless Only`) with `21` encapsulated frames (`109,728`-byte codestream for frame 1) and no `SeriesDescription`. |
 | Multi-frame `SEG` object (`121` frames) | `Adrenal-ACC-Ki67-Seg` (`SEG`) | `NumberOfFrames = 121` with `32,768`-byte bit-packed frames (`512x512`). Confirms DIA Mode B `/frames/1` hardcoding needs multi-frame support. |
 | Missing optional header tags | `RTSTRUCT`, `DX`, `SR`, `MG`, `MR` | `InstanceNumber` missing on `RTSTRUCT`; `SeriesDescription` missing on `MG`; `SpecificCharacterSet` omitted on `DX` and `SR`; `BodyPartExamined` absent on `MR` and `SR`; `Rows`/`Columns` absent on `RTSTRUCT`/`SR`. |
 | Trailing NUL (`<<0>>`) on `UI` values | All 59 files | `Dicom.DataSet.get/2` returns NUL-padded `UI` binaries (e.g., `TransferSyntaxUID`), requiring `String.trim_trailing(<<0>>)` before UID matching or JSON export. |
-| Tuple returns on metadata helpers | `:dicom 0.9.2` API | `Dicom.SOPClass.name/1` and `Dicom.PixelData.frame_count/1` return `{:ok, value} \| {:error, reason}` tuples rather than bare values. |
+| Tuple returns on metadata helpers | `:dicom` API | `Dicom.SOPClass.name/1` and `Dicom.PixelData.frame_count/1` return `{:ok, value} \| {:error, reason}` tuples rather than bare values. |
 
 ## Verification
 
