@@ -38,7 +38,7 @@ defmodule TciaDicomProbe.ScannerTest do
     assert ct_only.summary.matched_instance_count == 3
   end
 
-  test "detects Implicit VR undefined-length SQ full_parse_failure while header stream succeeds",
+  test "parses Implicit VR undefined-length SQ cleanly in both stream and full parse on dicom 0.9.3+",
        %{tmp: tmp} do
     path = Path.join(tmp, "ColB/RTSTRUCT_1/rt.dcm")
     DicomFixtures.write_implicit_vr_undefined_sq(path, "1.2.840.1", "1.2.840.1.1")
@@ -51,11 +51,11 @@ defmodule TciaDicomProbe.ScannerTest do
     [instance] = result.instances
     assert instance.modality == "RTSTRUCT"
     assert instance.transfer_syntax_uid == "1.2.840.10008.1.2"
-    assert instance.full_parse_status == :error
-    assert Enum.any?(instance.quirks, &(&1.type == :full_parse_failure))
-    assert instance.stream_fallback_status == :ok
+    assert instance.full_parse_status == :ok
+    refute Enum.any?(instance.quirks, &(&1.type == :full_parse_failure))
+    assert instance.stream_fallback_status == :not_needed
     assert instance.deidentify_status == :ok
-    assert result.audit.recovery_and_deidentification.stream_fallback_recovered == 1
+    assert result.audit.recovery_and_deidentification.stream_fallback_recovered == 0
   end
 
   test "flags compressed transfer syntax and invalid DICOM files", %{tmp: tmp} do
