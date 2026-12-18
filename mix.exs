@@ -23,7 +23,7 @@ defmodule TciaDicomProbe.MixProject do
 
   defp deps do
     [
-      {:dicom, "== 0.9.2"},
+      {:dicom, "~> 0.9.3"},
       {:req, "~> 0.5"},
       {:jason, "~> 1.4"},
       {:plug, "~> 1.16"},
